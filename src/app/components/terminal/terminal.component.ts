@@ -32,6 +32,7 @@ export class TerminalComponent implements OnInit, OnDestroy {
     { name: 'freeflix',    url: 'shivamsingh.website/freeflix',    tech: 'Angular 19 · Node.js · HLS.js',     wip: false, route: '/freeflix'    },
     { name: 'rag-system',  url: 'shivamsingh.website/rag',         tech: 'Gemini AI · pgvector · Node.js',    wip: false, route: '/rag'         },
     { name: 'monitoring',  url: 'shivamsingh.website/monitoring',   tech: 'Session Replay · D3 · Chart.js',    wip: false, route: '/monitoring'  },
+    { name: 'toolkit',     url: 'shivamsingh.website/tools',       tech: 'pdf-lib · Canvas API · Angular 19', wip: false, route: '/tools'       },
     { name: 'coming-soon', url: 'shivamsingh.website',             tech: 'In progress...',                    wip: true,  route: '/'            },
   ];
 
