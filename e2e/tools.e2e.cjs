@@ -154,6 +154,144 @@ async function fixtures() {
   ok(files.includes('merged.pdf') && files.includes('img.webp'), 'downloads: ' + files);
   ok((await PDFDocument.load(fs.readFileSync(path.join(DL, 'merged.pdf')))).getPageCount() === 5, 'merged.pdf on disk has 5 pages');
 
+  const waitFile = async (name, ms = 5000) => {
+    for (let t = 0; t < ms; t += 100) { if (fs.existsSync(path.join(DL, name))) { await new Promise(r => setTimeout(r, 200)); return fs.readFileSync(path.join(DL, name)); } await new Promise(r => setTimeout(r, 100)); }
+    throw new Error('download not found: ' + name);
+  };
+  const text = () => pg.evaluate(() => document.querySelector('.tk-main').innerText);
+
+  // ── Split PDF
+  await go('/tools/pdf-split');
+  await (await pg.$('input[type=file]')).uploadFile(path.join(TMP, 'b.pdf'));
+  await pg.waitForFunction(() => document.body.innerText.includes('3 pages'));
+  await settle();
+  ok((await text()).includes('2 files in a .zip: 1-2, 3'), 'split default plan');
+  await fill('.tk-card input.tk-input', 0, '1-2, 5');
+  ok((await text()).includes('past the last page'), 'split range validation');
+  await fill('.tk-card input.tk-input', 0, '1-2, 3-');
+  await click('.tk-btn.primary');
+  const zip = await (require('jszip')).loadAsync(await waitFile('b_split.zip'));
+  const counts = await Promise.all(Object.keys(zip.files).sort().map(async n => (await PDFDocument.load(await zip.file(n).async('uint8array'))).getPageCount()));
+  ok(JSON.stringify(Object.keys(zip.files).sort()) === '["b_p1-2.pdf","b_p3.pdf"]' && counts.join() === '2,1', 'split zip: ' + Object.keys(zip.files) + ' pages ' + counts);
+  await pg.evaluate(() => [...document.querySelectorAll('input[type=radio]')][1].click());
+  await settle();
+  await fill('.tk-card input.tk-input', 0, '3, 1');
+  await click('.tk-btn.primary');
+  ok((await PDFDocument.load(await waitFile('b_selected.pdf'))).getPageCount() === 2, 'split extract → 2 pages');
+
+  // ── JPEG fixture made by the browser, with a hand-built EXIF block (Make, Orientation=6, GPS)
+  const jpegB64 = await pg.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 48;
+    const x = c.getContext('2d'); x.fillStyle = '#c33'; x.fillRect(0, 0, 64, 48);
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+  });
+  const plainJpeg = Buffer.from(jpegB64, 'base64');
+  const tiff = Buffer.alloc(160);
+  tiff.write('MM', 0); tiff.writeUInt16BE(42, 2); tiff.writeUInt32BE(8, 4);
+  const entry = (o, tag, type, count, val) => { tiff.writeUInt16BE(tag, o); tiff.writeUInt16BE(type, o + 2); tiff.writeUInt32BE(count, o + 4); val(o + 8); };
+  tiff.writeUInt16BE(3, 8);
+  entry(10, 0x010f, 2, 8, o => tiff.writeUInt32BE(50, o));
+  entry(22, 0x0112, 3, 1, o => tiff.writeUInt16BE(6, o));
+  entry(34, 0x8825, 4, 1, o => tiff.writeUInt32BE(58, o));
+  tiff.write('TestCam\0', 50);
+  tiff.writeUInt16BE(4, 58);
+  entry(60, 1, 2, 2, o => tiff.write('N\0', o));
+  entry(72, 2, 5, 3, o => tiff.writeUInt32BE(112, o));
+  entry(84, 3, 2, 2, o => tiff.write('E\0', o));
+  entry(96, 4, 5, 3, o => tiff.writeUInt32BE(136, o));
+  [[28, 1], [36, 1], [50, 1], [77, 1], [12, 1], [32, 1]].forEach(([n, d], i) => { tiff.writeUInt32BE(n, 112 + i * 8); tiff.writeUInt32BE(d, 116 + i * 8); });
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 0]), Buffer.from('Exif\0\0', 'binary'), tiff]);
+  app1.writeUInt16BE(app1.length - 2, 2);
+  const exifJpeg = Buffer.concat([plainJpeg.subarray(0, 2), app1, plainJpeg.subarray(2)]);
+  fs.writeFileSync(path.join(TMP, 'photo.jpg'), exifJpeg);
+  fs.writeFileSync(path.join(TMP, 'plain.jpg'), plainJpeg);
+
+  // ── EXIF remover
+  await go('/tools/exif-remover');
+  await (await pg.$('input[type=file]')).uploadFile(path.join(TMP, 'photo.jpg'));
+  await pg.waitForSelector('.entry');
+  await settle();
+  const ex = await text();
+  ok(ex.includes('TestCam') && ex.includes('28.613889, 77.208889'), 'exif shows camera + GPS');
+  await click('.entry .tk-btn.primary');
+  const clean = await waitFile('photo_clean.jpg');
+  ok(!clean.includes('TestCam'), 'clean file has no camera data');
+  ok(clean.length === exifJpeg.length - app1.length + 36 && clean.subarray(-200).equals(exifJpeg.subarray(-200)), `clean = original − EXIF + 36-byte orientation stub (${exifJpeg.length} → ${clean.length}), image data untouched`);
+  const dims = await pg.evaluate(async b64 => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + b64; await i.decode(); return `${i.naturalWidth}x${i.naturalHeight}`; }, clean.toString('base64'));
+  ok(dims === '48x64', 'clean JPEG decodes and orientation 6 still rotates it: ' + dims);
+
+  // ── Images to PDF
+  await go('/tools/images-to-pdf');
+  await (await pg.$('input[type=file]')).uploadFile(path.join(TMP, 'img.png'), path.join(TMP, 'plain.jpg'));
+  await pg.waitForSelector('.tk-list li:nth-child(2)');
+  await pg.select('.tk-select', 'a4');
+  await settle();
+  await click('.tk-btn.primary');
+  const ipdf = await PDFDocument.load(await waitFile('images.pdf'));
+  const sizes = ipdf.getPages().map(p => p.getSize()).map(s => `${Math.round(s.width)}x${Math.round(s.height)}`);
+  ok(sizes.join() === '842x595,842x595', 'images → A4 landscape pages: ' + sizes);
+
+  // ── Regex tester (worker + catastrophic-backtracking guard)
+  await go('/tools/regex-tester');
+  await pg.waitForFunction(() => document.body.innerText.includes('2 matches'), { timeout: 5000 });
+  ok((await pg.$$('.hl mark')).length === 2, 'regex default highlights 2 matches');
+  ok((await text()).includes('domain=example'), 'regex shows named group');
+  await fill('.pattern input', 0, '(a+)+$');
+  await fill('textarea', 0, 'a'.repeat(40) + 'b');
+  const t0 = Date.now();
+  const responsive = await pg.evaluate(() => new Promise(r => setTimeout(() => r(true), 300)));
+  ok(responsive && Date.now() - t0 < 1000, 'page stays responsive while regex runs');
+  await pg.waitForFunction(() => document.body.innerText.includes('Stopped after'), { timeout: 5000 });
+  ok(true, 'catastrophic pattern stopped by timeout');
+  await fill('.pattern input', 0, 'a{3}');
+  await pg.waitForFunction(() => document.body.innerText.includes('13 matches'), { timeout: 5000 });
+  ok(true, 'worker respawned and matches again');
+  await fill('.pattern input', 0, '(\\w+)@(\\w+)');
+  await fill('textarea', 0, 'ana@x and raj@y');
+  await fill('.tk-card input.tk-input', 1, '$2:$1');
+  await pg.waitForFunction(() => document.body.innerText.includes('x:ana and y:raj'), { timeout: 5000 });
+  ok(true, 'regex replace with groups');
+
+  // ── CSV ⇄ JSON
+  await go('/tools/csv-json');
+  await fill('textarea', 0, 'name;age;active\nAna;31;true\nRaj;27;false');
+  await click('.tk-btn.primary');
+  await pg.waitForFunction(() => document.querySelectorAll('textarea')[1].value.length > 0);
+  const cj = JSON.parse(await pg.$$eval('textarea', t => t[1].value));
+  ok(cj[0].age === 31 && cj[1].active === false && (await text()).includes('delimiter “;”'), 'csv → json typed, ; detected');
+  await pg.evaluate(() => [...document.querySelectorAll('input[type=radio]')][1].click());
+  await settle();
+  await click('.tk-btn.primary');
+  await pg.waitForFunction(() => document.querySelectorAll('textarea')[1].value.length > 0);
+  ok((await pg.$$eval('textarea', t => t[1].value)).replace(/\r/g, '') === 'name,age,active\nAna,31,true\nRaj,27,false', 'json → csv round trip');
+  await fill('textarea', 0, '[{"a":{"b":1},"c":[1,2]},{"d":"x"}]');
+  await click('.tk-btn.primary');
+  await pg.waitForFunction(() => document.querySelectorAll('textarea')[1].value.includes('a.b'));
+  ok((await pg.$$eval('textarea', t => t[1].value)).split(/\r?\n/)[0] === 'a.b,c,d', 'nested json flattened, keys unioned');
+
+  // ── Password generator
+  await go('/tools/password-generator');
+  const pws = await pg.$$eval('.pw span', s => s.map(x => x.textContent));
+  ok(pws.length === 5 && pws.every(p => p.length === 20 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^a-zA-Z0-9]/.test(p)), 'passwords: 5 × 20 chars, every set present');
+  ok((await text()).includes('bits of entropy'), 'entropy shown');
+  await pg.evaluate(() => [...document.querySelectorAll('input[type=checkbox]')].slice(0, 4).forEach((c, i) => { if (i !== 2) c.click(); }));
+  await settle();
+  const digitsOnly = await pg.$$eval('.pw span', s => s.map(x => x.textContent));
+  ok(digitsOnly.every(p => /^\d{20}$/.test(p)), 'digits-only mode');
+
+  // ── QR
+  await go('/tools/qr-generator');
+  await pg.waitForFunction(() => document.body.innerText.includes('Version'), { timeout: 5000 });
+  const inked = await pg.$eval('canvas', c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let dark = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 100) dark++; return dark; });
+  ok(inked > 1000, 'qr canvas drawn (' + inked + ' dark px)');
+  await click('.preview .tk-btn:nth-child(2)');
+  ok((await waitFile('qr-code.svg')).toString().includes('<svg'), 'qr svg download');
+  await pg.evaluate(() => [...document.querySelectorAll('input[type=radio]')][1].click());
+  await settle();
+  await fill('.field input', 0, 'My;Net');
+  await fill('.field input', 1, 'p:ss');
+  ok((await text()).includes('WIFI:T:WPA;S:My\\;Net;P:p\\:ss;;'), 'wifi payload escaped');
+
   ok(errs.length === 0, 'no uncaught page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   console.log('artifacts:', TMP);
   await br.close();

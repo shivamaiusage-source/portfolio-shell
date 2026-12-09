@@ -36,9 +36,10 @@ export const TOOLS: ToolDef[] = [
     load: () => import('./tools/pdf-merge.component').then(m => m.PdfMergeComponent),
   },
   {
-    id: 'pdf-split', name: 'Split PDF', category: 'pdf', status: 'planned',
+    id: 'pdf-split', name: 'Split PDF', category: 'pdf', status: 'live',
     description: 'Extract page ranges into separate PDFs.',
-    libs: ['pdf-lib'],
+    libs: ['pdf-lib', 'jszip'],
+    load: () => import('./tools/pdf-split.component').then(m => m.PdfSplitComponent),
   },
   {
     id: 'pdf-compress', name: 'Compress PDF', category: 'pdf', status: 'planned',
@@ -46,9 +47,10 @@ export const TOOLS: ToolDef[] = [
     libs: ['pdfjs-dist', 'pdf-lib'],
   },
   {
-    id: 'images-to-pdf', name: 'Images to PDF', category: 'pdf', status: 'planned',
+    id: 'images-to-pdf', name: 'Images to PDF', category: 'pdf', status: 'live',
     description: 'Turn JPG/PNG images into a single PDF.',
     libs: ['pdf-lib'],
+    load: () => import('./tools/images-to-pdf.component').then(m => m.ImagesToPdfComponent),
   },
 
   // ── IMAGE ─────────────────────────────────────────────
@@ -59,9 +61,10 @@ export const TOOLS: ToolDef[] = [
     load: () => import('./tools/image-compress.component').then(m => m.ImageCompressComponent),
   },
   {
-    id: 'exif-remover', name: 'EXIF Remover', category: 'image', status: 'planned',
-    description: 'Show and strip GPS, camera and other metadata from photos.',
-    libs: ['Canvas API', 'DataView'],
+    id: 'exif-remover', name: 'EXIF Remover', category: 'image', status: 'live',
+    description: 'See and strip GPS, camera and date metadata from JPEG/PNG without re-compressing.',
+    libs: ['DataView', 'lossless'],
+    load: () => import('./tools/exif-remover.component').then(m => m.ExifRemoverComponent),
   },
 
   // ── VIDEO ─────────────────────────────────────────────
@@ -96,24 +99,28 @@ export const TOOLS: ToolDef[] = [
     load: () => import('./tools/jwt-decoder.component').then(m => m.JwtDecoderComponent),
   },
   {
-    id: 'regex-tester', name: 'Regex Tester', category: 'dev', status: 'planned',
-    description: 'Live match highlighting with capture groups and flags.',
-    libs: ['native RegExp'],
+    id: 'regex-tester', name: 'Regex Tester', category: 'dev', status: 'live',
+    description: 'Live match highlighting, capture groups and replace, with a timeout guard.',
+    libs: ['RegExp', 'Web Worker'],
+    load: () => import('./tools/regex-tester.component').then(m => m.RegexTesterComponent),
   },
   {
-    id: 'csv-json', name: 'CSV ⇄ JSON', category: 'dev', status: 'planned',
+    id: 'csv-json', name: 'CSV ⇄ JSON', category: 'dev', status: 'live',
     description: 'Convert between CSV and JSON, with delimiter detection.',
     libs: ['papaparse'],
+    load: () => import('./tools/csv-json.component').then(m => m.CsvJsonComponent),
   },
   {
-    id: 'password-generator', name: 'Password Generator', category: 'dev', status: 'planned',
+    id: 'password-generator', name: 'Password Generator', category: 'dev', status: 'live',
     description: 'Cryptographically random passwords with an entropy readout.',
     libs: ['Web Crypto'],
+    load: () => import('./tools/password-generator.component').then(m => m.PasswordGeneratorComponent),
   },
   {
-    id: 'qr-generator', name: 'QR Code Generator', category: 'dev', status: 'planned',
+    id: 'qr-generator', name: 'QR Code Generator', category: 'dev', status: 'live',
     description: 'Make QR codes for text, URLs and Wi-Fi, exported as PNG or SVG.',
     libs: ['qrcode'],
+    load: () => import('./tools/qr-generator.component').then(m => m.QrGeneratorComponent),
   },
 ];
 
