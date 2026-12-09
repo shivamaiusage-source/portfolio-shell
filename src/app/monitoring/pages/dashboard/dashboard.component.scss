@@ -380,6 +380,8 @@
   &.apill-freeflix  { background: #EEEDFE; color: #3C3489; }
   &.apill-rag       { background: #EAF3DE; color: #27500A; }
   &.apill-monitoring{ background: #FAEEDA; color: #633806; }
+  &.apill-toolkit   { background: #FFF4E6; color: #9A3412; }
+  &.apill-unknown   { background: #F3F4F6; color: #4B5563; }
 }
 
 .mono-sm { font-family: var(--font-mono); font-size: 11px; }
@@ -481,6 +483,23 @@
 
 .ds-label { color: #9ca3af; }
 .ds-val { font-weight: 500; color: #1a1a2e; font-family: var(--font-mono); }
+
+/* ── API STATUS / PAGER ── */
+.api-banner {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  b { font-weight: 600; }
+  > i { font-size: 18px; }
+  .card-refresh { margin-left: auto; }
+  &.waking { background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E3A8A; }
+  &.down   { background: #FEF2F2; border: 1px solid #FECACA; color: #7F1D1D; }
+}
+.tb-live.offline { color: #9ca3af; .live-dot { background: #9ca3af; animation: none; } }
+.pager {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 20px; border-top: 1px solid #e8e9eb;
+  .ftab:disabled { opacity: .4; cursor: default; }
+}
 
 /* ── ANIMATIONS ── */
 @keyframes fadeUp {

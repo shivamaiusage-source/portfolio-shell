@@ -13,7 +13,7 @@
            (click)="setView('overview')">
         <i class="ti ti-layout-dashboard"></i>
         <span>Overview</span>
-        <span class="sb-badge">{{ total() }}</span>
+        <span class="sb-badge">{{ stats()?.total_sessions || 0 }}</span>
       </div>
       <div class="sb-item" [class.active]="activeView() === 'sessions'"
            (click)="setView('sessions')">
@@ -28,6 +28,11 @@
           <span class="sb-badge red">{{ stats()?.total_errors }}</span>
         }
       </div>
+      <div class="sb-item" [class.active]="activeView() === 'performance'"
+           (click)="setView('performance')">
+        <i class="ti ti-gauge"></i>
+        <span>Performance</span>
+      </div>
     </nav>
 
     <div class="sb-apps">
@@ -36,32 +41,16 @@
            (click)="setFilter('')">
         <div class="app-dot" style="background:#6b7280"></div>
         <span>All Apps</span>
-        <span class="app-count">{{ total() }}</span>
+        <span class="app-count">{{ stats()?.total_sessions || 0 }}</span>
       </div>
-      <div class="sb-app-row" [class.active-app]="selectedApp() === 'Portfolio'"
-           (click)="setFilter('Portfolio')">
-        <div class="app-dot blue"></div>
-        <span>Portfolio</span>
-        <span class="app-count">{{ stats()?.portfolio_sessions || 0 }}</span>
-      </div>
-      <div class="sb-app-row" [class.active-app]="selectedApp() === 'FreeFlix'"
-           (click)="setFilter('FreeFlix')">
-        <div class="app-dot purple"></div>
-        <span>FreeFlix</span>
-        <span class="app-count">{{ stats()?.freeflix_sessions || 0 }}</span>
-      </div>
-      <div class="sb-app-row" [class.active-app]="selectedApp() === 'RAG'"
-           (click)="setFilter('RAG')">
-        <div class="app-dot teal"></div>
-        <span>RAG</span>
-        <span class="app-count">{{ stats()?.rag_sessions || 0 }}</span>
-      </div>
-      <div class="sb-app-row" [class.active-app]="selectedApp() === 'Monitoring'"
-           (click)="setFilter('Monitoring')">
-        <div class="app-dot" style="background:#f9e2af"></div>
-        <span>Monitoring</span>
-        <span class="app-count">{{ stats()?.monitoring_sessions || 0 }}</span>
-      </div>
+      @for (app of appDist(); track app.name) {
+        <div class="sb-app-row" [class.active-app]="selectedApp() === app.name"
+             (click)="setFilter(app.name)">
+          <div class="app-dot" [style.background]="app.color"></div>
+          <span>{{ app.name }}</span>
+          <span class="app-count">{{ app.count }}</span>
+        </div>
+      }
     </div>
   </aside>
 
@@ -76,14 +65,33 @@
       </div>
       <div class="tb-right">
         <a href="/" class="tb-btn">← portfolio</a>
-        <div class="tb-live">
-          <div class="live-dot"></div>
-          Live
-        </div>
+        @if (status() === 'ok' && !loadError()) {
+          <div class="tb-live" [title]="lastUpdated() ? 'Updated ' + (lastUpdated() | date:'mediumTime') : ''">
+            <div class="live-dot"></div>
+            Live
+          </div>
+        } @else {
+          <div class="tb-live offline"><div class="live-dot"></div>{{ status() === 'waking' ? 'Connecting' : 'Offline' }}</div>
+        }
       </div>
     </div>
 
     <div class="content">
+
+      @if (status() === 'waking') {
+        <div class="api-banner waking">
+          <div class="spin"></div>
+          <div><b>Waking up the server…</b> The API runs on a free host that sleeps when idle;
+            the first request can take 30–50 seconds. Retrying automatically.</div>
+        </div>
+      } @else if (loadError()) {
+        <div class="api-banner down">
+          <i class="ti ti-cloud-off"></i>
+          <div><b>Couldn't reach the monitoring server.</b>
+            @if (stats()) { Showing the last data loaded{{ lastUpdated() ? ' at ' + (lastUpdated() | date:'shortTime') : '' }}. }</div>
+          <button class="card-refresh" (click)="retry()"><i class="ti ti-refresh"></i> Retry</button>
+        </div>
+      }
 
       <!-- KPI cards — only on overview -->
       @if (activeView() === 'overview') {
@@ -139,7 +147,7 @@
                       <span class="dist-n">{{ app.count }}</span>
                     </div>
                     <div class="dist-bar-wrap">
-                      <div class="dist-bar" [class]="app.color"
+                      <div class="dist-bar" [style.background]="app.color"
                            [style.width]="barWidth(app.count)"></div>
                     </div>
                   </div>
@@ -182,12 +190,18 @@
 
       <!-- Errors view -->
       @if (activeView() === 'errors') {
+        <app-error-groups-panel [refresh]="refreshTick()" (openSession)="openSession($event)" />
         <div class="table-card">
           <div class="card-header">
             <div class="card-title">Sessions with errors</div>
           </div>
           <ng-container *ngTemplateOutlet="sessionTable"></ng-container>
         </div>
+      }
+
+      <!-- Performance view -->
+      @if (activeView() === 'performance') {
+        <app-vitals-panel [refresh]="refreshTick()" />
       }
 
     </div>
@@ -210,13 +224,19 @@
       <i class="ti ti-alert-triangle" style="font-size:11px"></i>
       Errors only
     </button>
-    <span class="tab-count">{{ total() }} sessions</span>
+    <span class="tab-count">{{ rangeLabel() }}</span>
   </div>
 
   @if (isLoading()) {
     <div class="tbl-loading">
       <div class="spin"></div>
-      <span>Loading sessions...</span>
+      <span>{{ status() === 'waking' ? 'Waking up the server…' : 'Loading sessions...' }}</span>
+    </div>
+  } @else if (loadError() && sessions().length === 0) {
+    <div class="tbl-empty">
+      <i class="ti ti-cloud-off" style="font-size:32px;color:#A32D2D"></i>
+      <div>Sessions couldn't be loaded</div>
+      <button class="card-refresh" (click)="retry()"><i class="ti ti-refresh"></i> Retry</button>
     </div>
   } @else if (sessions().length === 0) {
     <div class="tbl-empty">
@@ -270,5 +290,12 @@
         </tbody>
       </table>
     </div>
+    @if (pageCount() > 1) {
+      <div class="pager">
+        <button class="ftab" [disabled]="page() === 0" (click)="goToPage(page() - 1)">← Newer</button>
+        <span class="tab-count">Page {{ page() + 1 }} of {{ pageCount() }}</span>
+        <button class="ftab" [disabled]="page() >= pageCount() - 1" (click)="goToPage(page() + 1)">Older →</button>
+      </div>
+    }
   }
 </ng-template>

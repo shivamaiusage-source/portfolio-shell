@@ -18,6 +18,9 @@ export class SessionDetailComponent implements OnInit {
   session   = signal<MonSession | null>(null);
   events    = signal<MonEvent[]>([]);
   isLoading = signal(true);
+  loadError = signal(false);
+  truncated = signal(false);
+  status = this.svc.status;
   activeFilter = signal<'all'|'click'|'nav'|'scroll'|'error'>('all');
 
   filteredEvents = computed(() => {
@@ -36,15 +39,21 @@ export class SessionDetailComponent implements OnInit {
 
   totalMs = computed(() => this.session()?.duration_ms || 1);
 
-  ngOnInit() {
+  ngOnInit() { this.load(); }
+
+  load() {
     const id = this.route.snapshot.paramMap.get('id')!;
+    this.isLoading.set(true);
+    this.loadError.set(false);
     this.svc.getSessionDetail(id).subscribe({
       next: (res) => {
         this.session.set(res.session);
         this.events.set(res.events);
+        this.truncated.set(!!res.truncated);
         this.isLoading.set(false);
       },
-      error: () => this.isLoading.set(false)
+      // 404 = no such session; anything else = the server could not be reached
+      error: (err) => { this.loadError.set(err?.status !== 404); this.isLoading.set(false); }
     });
   }
 
@@ -54,14 +63,27 @@ export class SessionDetailComponent implements OnInit {
     this.activeFilter.set(f);
   }
 
+  // Position on the timeline, relative to the session's first event.
   dotLeft(ts: number): number {
-    return Math.min(Math.round((ts / this.totalMs()) * 100), 99);
+    const start = this.events()[0]?.ts || ts;
+    return Math.max(0, Math.min(Math.round(((ts - start) / this.totalMs()) * 100), 99));
+  }
+
+  vitalsLine(v: any): string {
+    if (!v) return '';
+    const parts: string[] = [];
+    if (v.lcp != null) parts.push(`LCP ${(v.lcp / 1000).toFixed(2)}s`);
+    if (v.cls != null) parts.push(`CLS ${(+v.cls).toFixed(3)}`);
+    if (v.inp != null) parts.push(`INP ${Math.round(v.inp)}ms`);
+    if (v.fcp != null) parts.push(`FCP ${(v.fcp / 1000).toFixed(2)}s`);
+    if (v.ttfb != null) parts.push(`TTFB ${Math.round(v.ttfb)}ms`);
+    return parts.join(' · ');
   }
 
   dotColor(type: string): string {
     const colors: any = {
       nav: '#378ADD', click: '#7F77DD',
-      scroll: '#1D9E75', dom: '#9ca3af', error: '#E24B4A'
+      scroll: '#1D9E75', dom: '#9ca3af', error: '#E24B4A', vitals: '#D97706'
     };
     return colors[type] || '#9ca3af';
   }
@@ -70,7 +92,7 @@ export class SessionDetailComponent implements OnInit {
     const icons: any = {
       nav: 'ti-arrow-right', click: 'ti-click',
       scroll: 'ti-arrows-down-up', dom: 'ti-layout',
-      error: 'ti-alert-circle'
+      error: 'ti-alert-circle', vitals: 'ti-gauge'
     };
     return icons[type] || 'ti-point';
   }
@@ -78,7 +100,7 @@ export class SessionDetailComponent implements OnInit {
   iconClass(type: string): string {
     const classes: any = {
       nav: 'ic-nav', click: 'ic-click',
-      scroll: 'ic-scroll', dom: 'ic-dom', error: 'ic-err'
+      scroll: 'ic-scroll', dom: 'ic-dom', error: 'ic-err', vitals: 'ic-vitals'
     };
     return classes[type] || 'ic-dom';
   }
@@ -98,6 +120,7 @@ export class SessionDetailComponent implements OnInit {
     if (path.includes('freeflix')) return 'ti-device-tv';
     if (path.includes('rag')) return 'ti-brain';
     if (path.includes('monitoring')) return 'ti-activity';
+    if (path.includes('tools')) return 'ti-tool';
     return 'ti-arrow-right';
   }
 

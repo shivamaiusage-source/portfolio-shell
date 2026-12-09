@@ -3,7 +3,14 @@
   @if (isLoading()) {
     <div class="loading">
       <div class="spin"></div>
-      <span>Loading session...</span>
+      <span>{{ status() === 'waking' ? 'Waking up the server (free hosting sleeps when idle, ~30–50 s)…' : 'Loading session...' }}</span>
+    </div>
+  } @else if (loadError()) {
+    <div class="loading">
+      <i class="ti ti-cloud-off" style="font-size:32px;color:#A32D2D"></i>
+      <span>Couldn't reach the monitoring server. It may be waking up.</span>
+      <button (click)="load()">Retry</button>
+      <button (click)="goBack()">← Back</button>
     </div>
   } @else if (!session()) {
     <div class="loading">
@@ -210,11 +217,17 @@
                 @if (e.type === 'error' && e.value?.message) {
                   <div class="ev-error-msg">{{ e.value.message }}</div>
                 }
+                @if (e.type === 'vitals') {
+                  <div class="ev-target mono">{{ vitalsLine(e.value) }}</div>
+                }
               </div>
               <div class="ev-ts mono">{{ formatTs(e.ts) }}</div>
             </div>
           }
 
+          @if (truncated()) {
+            <div class="ev-empty">Showing the first 5,000 events of this session.</div>
+          }
           @if (filteredEvents().length === 0) {
             <div class="ev-empty">No {{ activeFilter() }} events</div>
           }
