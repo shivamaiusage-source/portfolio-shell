@@ -42,9 +42,10 @@ export const TOOLS: ToolDef[] = [
     load: () => import('./tools/pdf-split.component').then(m => m.PdfSplitComponent),
   },
   {
-    id: 'pdf-compress', name: 'Compress PDF', category: 'pdf', status: 'planned',
-    description: 'Shrink scanned PDFs by re-rendering pages at a lower resolution.',
-    libs: ['pdfjs-dist', 'pdf-lib'],
+    id: 'pdf-compress', name: 'Compress PDF', category: 'pdf', status: 'live',
+    description: 'Shrink scanned and image-heavy PDFs by redrawing pages at a lower resolution.',
+    libs: ['pdf.js', 'pdf-lib', 'Web Worker'],
+    load: () => import('./tools/pdf-compress.component').then(m => m.PdfCompressComponent),
   },
   {
     id: 'images-to-pdf', name: 'Images to PDF', category: 'pdf', status: 'live',
@@ -69,14 +70,16 @@ export const TOOLS: ToolDef[] = [
 
   // ── VIDEO ─────────────────────────────────────────────
   {
-    id: 'video-trim', name: 'Trim Video', category: 'video', status: 'planned',
-    description: 'Cut a clip by start and end time without re-encoding.',
-    libs: ['ffmpeg.wasm'],
+    id: 'video-trim', name: 'Trim Video', category: 'video', status: 'live',
+    description: 'Cut a clip by start and end time: instant stream copy, or frame-accurate re-encode.',
+    libs: ['ffmpeg.wasm', 'WebAssembly'],
+    load: () => import('./tools/video-trim.component').then(m => m.VideoTrimComponent),
   },
   {
-    id: 'video-frames', name: 'Extract Frames', category: 'video', status: 'planned',
-    description: 'Export frames from a video as images at a chosen interval.',
-    libs: ['ffmpeg.wasm'],
+    id: 'video-frames', name: 'Extract Frames', category: 'video', status: 'live',
+    description: 'Export frames from a video as images at a chosen interval, as a .zip.',
+    libs: ['ffmpeg.wasm', 'jszip'],
+    load: () => import('./tools/video-frames.component').then(m => m.VideoFramesComponent),
   },
 
   // ── DEVELOPER ─────────────────────────────────────────

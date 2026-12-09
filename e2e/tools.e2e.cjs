@@ -5,6 +5,8 @@
 const puppeteer = require('puppeteer');
 const { PDFDocument } = require('pdf-lib');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib');
+const { execFileSync } = require('child_process');
+const RECORDER = path.resolve(__dirname, '../../../freeflix-backend/public/recorder.js'); // sibling backend repo
 
 const DIST = path.resolve(__dirname, '../dist/portfolio-shell/browser');
 const PORT = 4310, B = `http://localhost:${PORT}`;
@@ -14,11 +16,11 @@ const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 
 function serve() {
-  const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
+  const types = { '.wasm': 'application/wasm', '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf' };
   return http.createServer((q, r) => {
     let p = path.join(DIST, decodeURIComponent(q.url.split('?')[0]));
     if (!p.startsWith(DIST) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(DIST, 'index.html');
-    r.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' });
+    r.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream', 'content-length': fs.statSync(p).size });
     fs.createReadStream(p).pipe(r);
   }).listen(PORT);
 }
@@ -291,6 +293,121 @@ async function fixtures() {
   await fill('.field input', 0, 'My;Net');
   await fill('.field input', 1, 'p:ss');
   ok((await text()).includes('WIFI:T:WPA;S:My\\;Net;P:p\\:ss;;'), 'wifi payload escaped');
+
+
+  const probe = file => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', file]).toString());
+
+  // ── Compress PDF: a "scanned" A4 page (noisy full-page image) and a text-only PDF
+  {
+    const w = 1240, h = 1754, raw = Buffer.alloc((w * 3 + 1) * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w * 3; x++) raw[y * (w * 3 + 1) + 1 + x] = (200 + ((x * 31 + y * 17) % 50) + (Math.random() * 30 | 0)) & 255;
+    const doc = await PDFDocument.create();
+    const png = await doc.embedPng(await (async () => {
+      const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+      const crc = b => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+      const chunk = (t, d) => { const l = Buffer.alloc(4), cr = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); cr.writeUInt32BE(crc(td)); return Buffer.concat([l, td, cr]); };
+      const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+      return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+    })());
+    for (let i = 0; i < 2; i++) doc.addPage([595.28, 841.89]).drawImage(png, { x: 0, y: 0, width: 595.28, height: 841.89 });
+    fs.writeFileSync(path.join(TMP, 'scan.pdf'), await doc.save());
+  }
+  await go('/tools/pdf-compress');
+  await (await pg.$('input[type=file]')).uploadFile(path.join(TMP, 'scan.pdf'));
+  await pg.waitForFunction(() => document.body.innerText.includes('_compressed.pdf'), { timeout: 60000 });
+  await settle();
+  const cRow = await pg.$eval('.tk-card:last-of-type .tk-row', x => x.innerText.replace(/\n/g, ' '));
+  ok(/−\d+%/.test(cRow), 'scanned PDF gets smaller: ' + cRow);
+  await click('.tk-btn.primary');
+  const cpdf = await PDFDocument.load(await waitFile('scan_compressed.pdf'));
+  const cs = cpdf.getPages().map(p => p.getSize()).map(s => `${Math.round(s.width)}x${Math.round(s.height)}`);
+  ok(cs.join() === '595x842,595x842', 'compressed keeps page count and A4 size: ' + cs);
+  ok(fs.statSync(path.join(DL, 'scan_compressed.pdf')).size < fs.statSync(path.join(TMP, 'scan.pdf')).size / 3, `compressed size ${fs.statSync(path.join(DL, 'scan_compressed.pdf')).size} vs ${fs.statSync(path.join(TMP, 'scan.pdf')).size}`);
+  await (await pg.$('input[type=file]')).uploadFile(path.join(TMP, 'a.pdf'));
+  await pg.waitForFunction(() => document.body.innerText.includes('a_compressed.pdf'), { timeout: 30000 });
+  ok((await text()).includes('keep the original'), 'text-only PDF: warns it did not shrink');
+
+  // ── Video fixtures (system ffmpeg): 12 s, 320x240, keyframe every second, with audio
+  const vid = path.join(TMP, 'clip.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=12:size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=duration=12',
+    '-c:v', 'libx264', '-g', '25', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', vid]);
+
+  // ── Trim video
+  await go('/tools/video-trim');
+  await (await pg.$('input[type=file]')).uploadFile(vid);
+  await pg.waitForFunction(() => document.body.innerText.includes('0:12.0'), { timeout: 10000 });
+  await pg.waitForFunction(() => document.body.innerText.includes('Video engine ready'), { timeout: 60000 });
+  ok(true, 'video engine (ffmpeg.wasm) loaded from /ffmpeg/');
+  await fill('input.t', 0, '2');
+  await fill('input.t', 1, '6');
+  await click('.tk-btn.primary');
+  await pg.waitForFunction(() => document.body.innerText.includes('clip_trim.mp4'), { timeout: 60000 });
+  await click('.tk-card:last-of-type .tk-btn.primary');
+  fs.writeFileSync(path.join(TMP, 'fast.mp4'), await waitFile('clip_trim.mp4'));
+  let pr = probe(path.join(TMP, 'fast.mp4'));
+  let dur = +pr.format.duration;
+  ok(Math.abs(dur - 4) < 0.6 && pr.streams.some(s => s.codec_type === 'audio'), `fast trim ≈4 s with audio (${dur.toFixed(2)} s)`);
+  await pg.evaluate(() => [...document.querySelectorAll('input[type=radio]')][1].click());
+  await settle();
+  await fill('input.t', 0, '2.5');
+  await fill('input.t', 1, '5');
+  fs.renameSync(path.join(DL, 'clip_trim.mp4'), path.join(TMP, 'fast-moved.mp4'));
+  await click('.tk-card .tk-btn.primary');
+  await pg.waitForFunction(() => document.body.innerText.includes('clip_trim.mp4'), { timeout: 90000 });
+  await click('.tk-card:last-of-type .tk-btn.primary');
+  fs.writeFileSync(path.join(TMP, 'precise.mp4'), await waitFile('clip_trim.mp4'));
+  dur = +probe(path.join(TMP, 'precise.mp4')).format.duration;
+  ok(Math.abs(dur - 2.5) < 0.15, `precise trim = 2.5 s (${dur.toFixed(2)} s)`);
+  const vm = await pg.$eval('.tk-meter', x => x.textContent.trim().replace(/\s+/g, ' '));
+  ok(vm.startsWith('0 non-analytics'), 'video tool meter: ' + vm);
+
+  // ── Extract frames (engine already loaded: shared instance)
+  await go('/tools/video-frames');
+  await fill('input.tk-input', 0, '2');
+  await fill('input.tk-input', 1, '160');
+  await (await pg.$('input[type=file]')).uploadFile(vid);
+  await pg.waitForFunction(() => document.querySelectorAll('.grid figure').length > 0, { timeout: 90000 });
+  await settle();
+  const nFrames = (await pg.$$('.grid figure')).length;
+  ok(nFrames === 6, `12 s every 2 s → 6 frames (${nFrames})`);
+  const fdims = await pg.$eval('.grid img', i => i.decode().then(() => `${i.naturalWidth}x${i.naturalHeight}`));
+  ok(fdims === '160x120', 'frames scaled to 160 px wide: ' + fdims);
+  await click('.tk-row .tk-btn.primary');
+  const fz = await (require('jszip')).loadAsync(await waitFile('clip_frames.zip'));
+  ok(Object.keys(fz.files).length === 6 && Object.keys(fz.files)[0] === 'clip_0001.jpg', 'frames zip: ' + Object.keys(fz.files).slice(0, 2));
+  await fill('input.tk-input', 0, '0.01');
+  await (await pg.$('input[type=file]')).uploadFile(vid);
+  await pg.waitForFunction(() => document.body.innerText.includes('limit 300'), { timeout: 10000 });
+  ok(true, 'frame-count limit enforced');
+
+  // ── recorder.js masking (uses the backend repo's recorder, posts intercepted)
+  if (fs.existsSync(RECORDER)) {
+    const rp = await br.newPage();
+    const posted = [];
+    await rp.setRequestInterception(true);
+    rp.on('request', req => {
+      const u = req.url();
+      if (u.endsWith('/recorder.js')) return req.respond({ status: 200, contentType: 'text/javascript', body: fs.readFileSync(RECORDER, 'utf8') });
+      if (u.startsWith('http://localhost:3000/')) {
+        if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+        if (u.endsWith('/events')) posted.push(...JSON.parse(req.postData()).events);
+        return req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' });
+      }
+      req.continue();
+    });
+    await rp.goto(B + '/tools/jwt-decoder', { waitUntil: 'networkidle2' });
+    await rp.click('h1.tk-h1');
+    await new Promise(r => setTimeout(r, 6000)); // recorder flushes every 5 s
+    await rp.goto(B + '/', { waitUntil: 'networkidle2' });
+    await rp.evaluate(() => document.querySelector('h1, h2').click());
+    await new Promise(r => setTimeout(r, 6000));
+    const clicks = posted.filter(e => e.type === 'click').map(e => e.target);
+    ok(clicks.some(t => t === 'h1.tk-h1'), 'recorder: click on /tools has no text: ' + JSON.stringify(clicks));
+    ok(clicks.some(t => /\[.+\]/.test(t)), 'recorder: clicks elsewhere still include text');
+    await rp.close();
+  } else {
+    console.log('SKIP recorder test (backend repo not found at ' + RECORDER + ')');
+  }
 
   ok(errs.length === 0, 'no uncaught page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   console.log('artifacts:', TMP);

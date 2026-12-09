@@ -4,7 +4,7 @@ import { Title } from '@angular/platform-browser';
 import { filter } from 'rxjs/operators';
 import { findTool } from './tool-registry';
 
-interface NetEntry { url: string; kind: 'analytics' | 'other'; }
+interface NetEntry { url: string; kind: 'analytics' | 'app' | 'other'; }
 
 /* Layout for every /tools page. Also hosts the network meter: a
    PerformanceObserver that lists each fetch/XHR/beacon request made
@@ -20,7 +20,8 @@ interface NetEntry { url: string; kind: 'analytics' | 'other'; }
   encapsulation: ViewEncapsulation.None,
   styleUrl: './tools-shell.component.scss',
   template: `
-    <div class="tk">
+    <!-- data-rec-mask: recorder.js leaves out element text for clicks inside this subtree -->
+    <div class="tk" data-rec-mask>
       <header class="tk-top">
         <a routerLink="/" class="tk-back mono">← shivamsingh.website</a>
         <a routerLink="/tools" class="tk-brand">toolkit<span>/</span></a>
@@ -29,6 +30,7 @@ interface NetEntry { url: string; kind: 'analytics' | 'other'; }
                 title="Requests made by this page since you opened the current tool">
           <span class="tk-dot"></span>
           {{ other().length }} non-analytics requests
+          @if (app().length) { · {{ app().length }} app files }
           @if (analytics().length) { · {{ analytics().length }} analytics }
         </button>
       </header>
@@ -36,8 +38,8 @@ interface NetEntry { url: string; kind: 'analytics' | 'other'; }
       @if (showLog()) {
         <div class="tk-log mono">
           <p>Network requests since this tool opened. The tools themselves never send file contents or pasted text.
-             "Analytics" is the site-wide session recorder: page views and clicks, including up to 30 characters
-             of the clicked element's text.</p>
+             "App files" are this site's own code being downloaded (for example the video engine).
+             "Analytics" is the site-wide session recorder: page views and click positions; text is not recorded on these pages.</p>
           @for (e of log(); track $index) {
             <div><span [class]="'tk-tag ' + e.kind">{{ e.kind }}</span> {{ e.url }}</div>
           } @empty {
@@ -58,6 +60,7 @@ export class ToolsShellComponent implements OnInit {
   showLog = signal(false);
   log = signal<NetEntry[]>([]);
   analytics = () => this.log().filter(e => e.kind === 'analytics');
+  app = () => this.log().filter(e => e.kind === 'app');
   other = () => this.log().filter(e => e.kind === 'other');
 
   /** Reset the meter for the new tool and set its tab title. Runs after
@@ -83,12 +86,17 @@ export class ToolsShellComponent implements OnInit {
         .filter((r: any) => ['fetch', 'xmlhttprequest', 'beacon'].includes(r.initiatorType))
         .map(r => ({
           url: r.name.length > 90 ? r.name.slice(0, 90) + '…' : r.name,
-          kind: new URL(r.name).hostname === 'api.shivamsingh.website' && r.name.includes('/monitoring/')
-            ? 'analytics' as const : 'other' as const,
+          kind: classify(new URL(r.name)),
         }));
       if (fresh.length) this.log.update(l => [...l, ...fresh]);
     });
     obs.observe({ type: 'resource', buffered: false });
     this.destroyRef.onDestroy(() => obs.disconnect());
   }
+}
+
+function classify(u: URL): NetEntry['kind'] {
+  if (u.hostname === 'api.shivamsingh.website' && u.pathname.includes('/monitoring/')) return 'analytics';
+  if (u.origin === location.origin && u.pathname.startsWith('/ffmpeg/')) return 'app'; // self-hosted video engine
+  return 'other';
 }

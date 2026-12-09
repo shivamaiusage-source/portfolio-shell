@@ -25,9 +25,9 @@ import { CATEGORY_LABELS, TOOLS, ToolCategory } from '../tool-registry';
   template: `
     <h1 class="tk-h1">Browser-only file toolkit</h1>
     <p class="tk-sub">
-      PDF, image and developer tools that run entirely on your device. The tools never send your files or pasted text anywhere.
+      PDF, image, video and developer tools that run entirely on your device. The tools never send your files or pasted text anywhere.
       Check it yourself with the request counter at the top right, or turn Wi-Fi off once a tool has loaded.
-      (This site also runs my own session recorder, which logs clicks and up to 30 characters of the clicked element’s text.)
+      (The site’s own session recorder logs page views and click positions; on these pages it never records text.)
     </p>
 
     <div class="hub-filters">
