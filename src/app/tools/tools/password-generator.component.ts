@@ -26,14 +26,14 @@ const AMBIGUOUS = /[Il1O0o|`'"]/g;
     <div class="tk-card">
       <div class="tk-row">
         <label class="tk-label">Length {{ length() }}
-          <input type="range" min="8" max="64" [value]="length()" (input)="length.set(+$any($event.target).value)" />
+          <input type="range" min="8" max="64" [value]="length()" (input)="length.set(+$any($event.target).value); generate()" />
         </label>
       </div>
       <div class="tk-row">
         @for (s of setNames; track s) {
           <label class="tk-label"><input type="checkbox" [checked]="sets()[s]" (change)="toggle(s)" /> {{ s }}</label>
         }
-        <label class="tk-label"><input type="checkbox" [checked]="noAmbiguous()" (change)="noAmbiguous.set(!noAmbiguous())" /> avoid look-alikes (I l 1 O 0)</label>
+        <label class="tk-label"><input type="checkbox" [checked]="noAmbiguous()" (change)="noAmbiguous.set(!noAmbiguous()); generate()" /> avoid look-alikes (I l 1 O 0)</label>
       </div>
       <div class="meter"><div [style.width.%]="strength().pct" [style.background]="strength().color"></div></div>
       <div class="tk-muted">{{ entropy() }} bits of entropy · {{ strength().label }} · pool of {{ pool().length }} characters</div>
