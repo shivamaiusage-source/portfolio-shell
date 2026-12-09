@@ -29,7 +29,7 @@ export class FfmpegService {
     return (this.instance ??= this.create().catch(e => {
       this.instance = null;
       this.state.set('error');
-      this.error.set('Could not load the video engine: ' + (e as Error).message);
+      this.error.set('Could not load the video engine: ' + errMsg(e));
       throw e;
     }));
   }
@@ -37,7 +37,14 @@ export class FfmpegService {
   /** Run ffmpeg; throws with the tail of ffmpeg's log on failure. */
   async exec(ff: FFmpeg, args: string[]): Promise<void> {
     this.logs = [];
-    const code = await ff.exec(args);
+    let code: number;
+    try {
+      code = await ff.exec(args);
+    } catch (e) {
+      // A WebAssembly trap leaves the engine's memory unusable: start fresh next time.
+      await this.reset();
+      throw new Error(`The video engine crashed (${errMsg(e)}). It has been restarted, so you can try again.`);
+    }
     if (code !== 0) throw new Error(this.logs.slice(-6).join('\n') || `ffmpeg exited with code ${code}`);
   }
 
@@ -80,6 +87,11 @@ export class FfmpegService {
     }
     return URL.createObjectURL(new Blob(chunks, { type: 'application/wasm' }));
   }
+}
+
+/** ffmpeg.wasm's worker rejects with plain strings, not Error objects. */
+export function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** Seconds → "m:ss.s" for display. */

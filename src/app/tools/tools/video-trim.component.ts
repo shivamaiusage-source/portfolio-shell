@@ -1,7 +1,7 @@
 import { Component, ElementRef, OnDestroy, inject, signal, viewChild } from '@angular/core';
 import { DropzoneComponent } from '../shared/dropzone.component';
 import { EngineStatusComponent } from '../shared/engine-status.component';
-import { FfmpegService, extOf, fmtTime } from '../shared/ffmpeg.service';
+import { FfmpegService, errMsg, extOf, fmtTime } from '../shared/ffmpeg.service';
 import { baseName, downloadBlob, formatBytes } from '../shared/file-utils';
 
 type Mode = 'fast' | 'precise';
@@ -136,7 +136,7 @@ export class VideoTrimComponent implements OnDestroy {
       const blob = new Blob([data as BlobPart], { type: MIME[outExt] ?? 'video/mp4' });
       this.result.set({ name: `${baseName(f.name)}_trim.${outExt}`, blob, url: URL.createObjectURL(blob) });
     } catch (e) {
-      if (this.busy()) this.error.set('Trim failed. ffmpeg said:\n' + (e as Error).message);
+      if (this.busy()) this.error.set('Trim failed. ffmpeg said:\n' + errMsg(e));
     } finally {
       this.busy.set(false);
     }

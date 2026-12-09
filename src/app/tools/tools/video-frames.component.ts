@@ -1,7 +1,7 @@
 import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { DropzoneComponent } from '../shared/dropzone.component';
 import { EngineStatusComponent } from '../shared/engine-status.component';
-import { FfmpegService, extOf, fmtTime } from '../shared/ffmpeg.service';
+import { FfmpegService, errMsg, extOf, fmtTime } from '../shared/ffmpeg.service';
 import { baseName, downloadBlob, formatBytes } from '../shared/file-utils';
 
 type Fmt = 'jpg' | 'png';
@@ -106,9 +106,11 @@ export class VideoFramesComponent implements OnDestroy {
       // Quotes keep the comma inside min() from splitting the filter chain.
       const scale = this.maxWidth() ? `,scale='min(${this.maxWidth()},iw)':-2` : '';
       const ext = this.fmt();
+      // ffmpeg always writes PNG: the MJPEG encoder in the single-threaded
+      // ffmpeg.wasm core crashes ("memory access out of bounds") or hangs at
+      // some frame sizes. JPEG is produced afterwards with the browser's encoder.
       try {
-        await this.ffs.exec(ff, ['-i', inName, '-vf', `fps=1/${this.every()}${scale}`,
-          ...(ext === 'jpg' ? ['-q:v', '3'] : []), `frame_%04d.${ext}`]);
+        await this.ffs.exec(ff, ['-i', inName, '-vf', `fps=1/${this.every()}${scale}`, 'frame_%04d.png']);
       } finally {
         ff.off('progress', onProgress);
       }
@@ -118,7 +120,9 @@ export class VideoFramesComponent implements OnDestroy {
       for (const [i, name] of names.entries()) {
         const data = await ff.readFile(name) as Uint8Array;
         await ff.deleteFile(name);
-        const blob = new Blob([data as BlobPart], { type: ext === 'jpg' ? 'image/jpeg' : 'image/png' });
+        this.status.set(`Saving frame ${i + 1} of ${names.length}…`);
+        const png = new Blob([data as BlobPart], { type: 'image/png' });
+        const blob = ext === 'jpg' ? await pngToJpeg(png) : png;
         // fps=1/N emits the frame nearest to each N-second mark, starting at 0.
         out.push({ name: `${this.source}_${String(i + 1).padStart(4, '0')}.${ext}`, t: i * this.every(), blob, url: URL.createObjectURL(blob) });
       }
@@ -126,7 +130,7 @@ export class VideoFramesComponent implements OnDestroy {
       this.frames.set(out);
       if (!out.length) this.error.set('No frames were produced. Is this a video file?');
     } catch (e) {
-      if (this.busy()) this.error.set((e as Error).message);
+      if (this.busy()) this.error.set(errMsg(e));
     } finally {
       this.busy.set(false);
     }
@@ -170,4 +174,13 @@ function videoDuration(file: File): Promise<number> {
     v.onerror = () => { URL.revokeObjectURL(url); reject(new Error('This browser cannot read this video file.')); };
     v.src = url;
   });
+}
+
+async function pngToJpeg(png: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(png);
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d')!.drawImage(bmp, 0, 0);
+  bmp.close();
+  return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('JPEG encoding failed'))), 'image/jpeg', 0.9));
 }

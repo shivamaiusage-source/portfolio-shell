@@ -376,6 +376,20 @@ async function fixtures() {
   await click('.tk-row .tk-btn.primary');
   const fz = await (require('jszip')).loadAsync(await waitFile('clip_frames.zip'));
   ok(Object.keys(fz.files).length === 6 && Object.keys(fz.files)[0] === 'clip_0001.jpg', 'frames zip: ' + Object.keys(fz.files).slice(0, 2));
+  // Regression: 1 s at 200 px crashed the wasm MJPEG encoder before frames went through PNG.
+  await fill('input.tk-input', 0, '1');
+  await fill('input.tk-input', 1, '200');
+  await (await pg.$('input[type=file]')).uploadFile(vid);
+  await pg.waitForFunction(() => document.querySelectorAll('.grid figure').length === 12, { timeout: 90000 });
+  const f2 = await pg.$eval('.grid img', i => i.decode().then(async () => {
+    const b = new Uint8Array(await (await fetch(i.src)).arrayBuffer());
+    return `${i.naturalWidth}x${i.naturalHeight} ${b[0].toString(16)}${b[1].toString(16)}`;
+  }));
+  ok(f2 === '200x150 ffd8', '1 s @ 200 px → 12 JPEG frames (regression): ' + f2);
+  fs.writeFileSync(path.join(TMP, 'not-a-video.mp4'), 'this is not a video');
+  await (await pg.$('input[type=file]')).uploadFile(path.join(TMP, 'not-a-video.mp4'));
+  await pg.waitForSelector('pre.tk-error', { timeout: 10000 });
+  ok((await pg.$eval('pre.tk-error', x => x.textContent)).length > 5, 'bad video shows a visible error: ' + await pg.$eval('pre.tk-error', x => x.textContent));
   await fill('input.tk-input', 0, '0.01');
   await (await pg.$('input[type=file]')).uploadFile(vid);
   await pg.waitForFunction(() => document.body.innerText.includes('limit 300'), { timeout: 10000 });

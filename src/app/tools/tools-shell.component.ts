@@ -29,8 +29,8 @@ interface NetEntry { url: string; kind: 'analytics' | 'app' | 'other'; }
                 [class.warn]="other().length > 0"
                 title="Requests made by this page since you opened the current tool">
           <span class="tk-dot"></span>
-          {{ other().length }} non-analytics requests
-          @if (app().length) { · {{ app().length }} app files }
+          {{ other().length }} non-analytics {{ other().length === 1 ? 'request' : 'requests' }}
+          @if (app().length) { · {{ app().length }} app {{ app().length === 1 ? 'file' : 'files' }} }
           @if (analytics().length) { · {{ analytics().length }} analytics }
         </button>
       </header>
@@ -96,7 +96,9 @@ export class ToolsShellComponent implements OnInit {
 }
 
 function classify(u: URL): NetEntry['kind'] {
-  if (u.hostname === 'api.shivamsingh.website' && u.pathname.includes('/monitoring/')) return 'analytics';
+  // recorder.js posts to api.shivamsingh.website, or to localhost:3000 in local development
+  const recorderHost = u.hostname === 'api.shivamsingh.website' || (u.hostname === 'localhost' && u.port === '3000');
+  if (recorderHost && u.pathname.startsWith('/api/monitoring/')) return 'analytics';
   if (u.origin === location.origin && u.pathname.startsWith('/ffmpeg/')) return 'app'; // self-hosted video engine
   return 'other';
 }
