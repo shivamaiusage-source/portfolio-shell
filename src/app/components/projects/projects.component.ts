@@ -78,19 +78,19 @@ export class ProjectsComponent {
       logo: '/Monitoring.png'
     },
     {
-      name: 'Coming Soon',
-      slug: 'coming-soon',
-      tagline: 'Next project in progress. Building something new with Angular 19.',
-      desc: 'Stay tuned — something exciting is in progress.',
-      tech: ['Angular 19', '???'],
-      route: '/',
-      url: 'shivamsingh.website',
-      live: false,
-      emoji: '⚡',
-      accentColor: '#f9e2af',
-      iconBg: '#FAEEDA',
-      iconColor: '#854F0B',
-      tiIcon: 'ti-bolt'
+      name: 'Toolkit',
+      slug: 'tools',
+      tagline: 'PDF, image and dev tools that run 100% in the browser. Files never leave your device.',
+      desc: 'Merge PDFs, compress images, format JSON and decode JWTs, all on-device with no uploads.',
+      tech: ['Angular 19', 'pdf-lib', 'Canvas API', 'Signals', 'Lazy routes'],
+      route: '/tools',
+      url: 'shivamsingh.website/tools',
+      live: true,
+      emoji: '🧰',
+      accentColor: '#a6e3a1',
+      iconBg: '#1e3a2f',
+      iconColor: '#a6e3a1',
+      tiIcon: 'ti-tools'
     }
   ];
 

@@ -26,7 +26,8 @@ export class AppComponent implements OnInit {
         const url = e.urlAfterRedirects;
         return url.startsWith('/freeflix') ||
                url.startsWith('/rag') ||
-               url.startsWith('/monitoring');
+               url.startsWith('/monitoring') ||
+               url.startsWith('/tools');
       })
     ),
     { initialValue: false }

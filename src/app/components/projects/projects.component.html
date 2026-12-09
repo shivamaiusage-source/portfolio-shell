@@ -34,9 +34,7 @@
                        [alt]="p.name + ' logo'"
                        class="flip-logo-img" />
                 } @else {
-                  <i class="ti {{ p.tiIcon }}"
-                     [style.color]="p.iconColor"
-                     aria-hidden="true"></i>
+                  <span class="flip-emoji" aria-hidden="true">{{ p.emoji }}</span>
                 }
               </div>
 

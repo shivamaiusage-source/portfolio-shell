@@ -30,6 +30,11 @@ export const appConfig: ApplicationConfig = {
             import('./rag/rag.routes').then(m => m.RAG_ROUTES)
         },
         {
+          path: 'tools',
+          loadChildren: () =>
+            import('./tools/tools.routes').then(m => m.TOOLS_ROUTES)
+        },
+        {
           path: '**',
           redirectTo: ''
         }

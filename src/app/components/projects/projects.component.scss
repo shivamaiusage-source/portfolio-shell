@@ -94,7 +94,7 @@
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 
-  .ti { font-size: 20px; }
+  .ti, .flip-emoji { font-size: 20px; line-height: 1; }
 }
 
 .flip-status {

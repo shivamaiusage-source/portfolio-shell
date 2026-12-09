@@ -40,6 +40,11 @@ const SEO_ROUTES: Record<string, SeoConfig> = {
     title: 'Monitoring Dashboard | Shivam Singh',
     description: 'Framework-agnostic session recorder — captures clicks, scroll, navigation and JS errors. Angular dashboard with session replay and event timeline. Similar to Hotjar/Clarity.',
     url: 'https://shivamsingh.website/monitoring'
+  },
+  '/tools': {
+    title: 'Toolkit — Browser-only file tools | Shivam Singh',
+    description: 'PDF, image and developer tools that run entirely in your browser. Merge PDFs, compress images, format JSON, decode JWTs. Nothing is uploaded. Built with Angular 19.',
+    url: 'https://shivamsingh.website/tools'
   }
 };
 
