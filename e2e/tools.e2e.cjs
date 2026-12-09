@@ -87,7 +87,8 @@ async function fixtures() {
   // ── hub
   await go('/tools');
   const hub = await pg.evaluate(() => document.body.innerText);
-  ok(hub.includes('Merge PDF') && hub.includes('planned'), 'hub lists live + planned tools');
+  const liveCards = await pg.$$eval('a.tool', a => a.length);
+  ok(hub.includes('Merge PDF') && liveCards === 15 && !hub.includes('planned'), `hub lists all 15 tools as live (${liveCards})`);
   ok(!(await pg.$('app-navbar')), 'portfolio navbar hidden on /tools');
   ok((await pg.title()).startsWith('Toolkit'), 'hub title: ' + await pg.title());
   await pg.screenshot({ path: path.join(TMP, 'hub.png'), fullPage: true });
@@ -403,7 +404,7 @@ async function fixtures() {
     await new Promise(r => setTimeout(r, 6000));
     const clicks = posted.filter(e => e.type === 'click').map(e => e.target);
     ok(clicks.some(t => t === 'h1.tk-h1'), 'recorder: click on /tools has no text: ' + JSON.stringify(clicks));
-    ok(clicks.some(t => /\[.+\]/.test(t)), 'recorder: clicks elsewhere still include text');
+    ok(clicks.some(t => /\[[\s\S]+\]/.test(t)), 'recorder: clicks elsewhere still include text');
     await rp.close();
   } else {
     console.log('SKIP recorder test (backend repo not found at ' + RECORDER + ')');

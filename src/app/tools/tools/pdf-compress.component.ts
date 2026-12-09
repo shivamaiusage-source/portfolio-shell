@@ -12,6 +12,7 @@ const LEVELS: Record<Level, { dpi: number; quality: number; label: string }> = {
 const loadPdfLib = () => import('pdf-lib');
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
 const loadPdfjs = () => (pdfjsPromise ??= import('pdfjs-dist').then(pdfjs => {
+  polyfillPromiseTry();
   pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL('./pdf.worker', import.meta.url), { type: 'module' });
   return pdfjs;
 }));
@@ -91,8 +92,6 @@ export class PdfCompressComponent implements OnInit, OnDestroy {
       const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
       const src = await task.promise;
       const out = await PDFDocument.create();
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d', { willReadFrequently: this.gray() })!;
 
       for (let n = 1; n <= src.numPages; n++) {
         if (this.cancelled) return;
@@ -100,6 +99,8 @@ export class PdfCompressComponent implements OnInit, OnDestroy {
         const page = await src.getPage(n);
         const pts = page.getViewport({ scale: 1 });            // page size in PDF points (rotation applied)
         const vp = page.getViewport({ scale: dpi / 72 });      // render size in pixels
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: this.gray() })!;
         canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
@@ -109,10 +110,10 @@ export class PdfCompressComponent implements OnInit, OnDestroy {
         const img = await out.embedJpg(await jpg.arrayBuffer());
         out.addPage([pts.width, pts.height]).drawImage(img, { x: 0, y: 0, width: pts.width, height: pts.height });
         page.cleanup();
+        canvas.width = canvas.height = 0; // free the bitmap memory
         this.progress.set(n / src.numPages);
         await new Promise(r => setTimeout(r)); // let the progress bar paint between pages
       }
-      canvas.width = canvas.height = 0; // free the bitmap memory
       await task.destroy(); // pdf.js 6: teardown lives on the loading task
 
       const bytes = await out.save();
@@ -138,4 +139,18 @@ function toGray(ctx: CanvasRenderingContext2D, w: number, h: number) {
     d[i] = d[i + 1] = d[i + 2] = y;
   }
   ctx.putImageData(img, 0, 0);
+}
+
+/** zone.js replaces the global Promise with ZoneAwarePromise, which has no
+ *  Promise.try (ES2025). pdf.js calls it when an image is shared by several
+ *  pages, and without this the render of the second page never settles. */
+function polyfillPromiseTry() {
+  const P = Promise as unknown as { try?: unknown; new <T>(ex: (res: (v: T) => void) => void): Promise<T> };
+  if (typeof P.try === 'function') return;
+  Object.defineProperty(Promise, 'try', {
+    configurable: true, writable: true,
+    value: function <T>(this: typeof P, fn: (...a: unknown[]) => T, ...args: unknown[]) {
+      return new this<T>(resolve => resolve(fn(...args))); // a throw in fn rejects the promise
+    },
+  });
 }
