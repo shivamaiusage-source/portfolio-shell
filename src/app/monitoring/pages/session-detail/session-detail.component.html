@@ -19,8 +19,10 @@
       <button (click)="goBack()">← Back</button>
     </div>
   } @else {
+    @let s = session()!;
+    @let ins = insights();
 
-    <!-- Topbar -->
+    <!-- Top bar: who, when, on what -->
     <div class="topbar">
       <div class="tb-left">
         <button class="back-btn" (click)="goBack()">
@@ -28,197 +30,109 @@
         </button>
         <div>
           <div class="tb-id-row">
-            <span class="tb-id">{{ session()!.id.slice(0,8) }}...{{ session()!.id.slice(-6) }}</span>
-            <span class="apill" [class]="'ap-' + session()!.app.toLowerCase()">
-              {{ session()!.app }}
-            </span>
+            <span class="tb-id" [title]="s.id">Session {{ s.id.slice(0,8) }}</span>
+            <button class="copy-id" (click)="copyId()" title="Copy full session id">
+              <i class="ti" [class]="copied() ? 'ti-check' : 'ti-copy'"></i>
+            </button>
+            <span class="apill" [class]="'ap-' + s.app.toLowerCase()">{{ s.app }}</span>
           </div>
           <div class="tb-sub">
-            {{ formatTime(session()!.started_at) }} ·
-            {{ getBrowser(session()!.user_agent) }} ·
-            {{ session()!.screen_w }}×{{ session()!.screen_h }}
+            <span><i class="ti ti-calendar"></i>{{ formatTime(s.started_at) }}</span>
+            @if (ins) {
+              <span><i class="ti" [class]="ins.device.type === 'Mobile' ? 'ti-device-mobile' : ins.device.type === 'Tablet' ? 'ti-device-tablet' : 'ti-device-desktop'"></i>{{ ins.device.type }}</span>
+              <span><i class="ti ti-world"></i>{{ ins.device.browser }} · {{ ins.device.os }}</span>
+              <span><i class="ti ti-aspect-ratio"></i>{{ ins.device.screen }}</span>
+            }
           </div>
         </div>
-      </div>
-      <div class="tb-chips">
-        <div class="chip"><i class="ti ti-clock"></i>{{ formatDuration(session()!.duration_ms) }}</div>
-        <div class="chip"><i class="ti ti-click"></i>{{ session()!.click_count }} clicks</div>
-        <div class="chip"><i class="ti ti-map-pin"></i>{{ session()!.page_count }} pages</div>
-        @if (session()!.error_count === 0) {
-          <div class="chip success"><i class="ti ti-check"></i> No errors</div>
-        } @else {
-          <div class="chip danger"><i class="ti ti-alert-circle"></i>{{ session()!.error_count }} errors</div>
-        }
       </div>
     </div>
 
-    <!-- Body -->
     <div class="body">
-
-      <!-- Left column -->
+      <!-- Left: overview and visuals -->
       <div class="left-col">
 
-        <!-- Event timeline -->
-        <div class="section-card">
-          <div class="card-header">
-            <div class="card-title">Event timeline</div>
-            <div class="tl-legend">
-              <div class="leg-item"><div class="leg-dot" style="background:#378ADD"></div>nav</div>
-              <div class="leg-item"><div class="leg-dot" style="background:#7F77DD"></div>click</div>
-              <div class="leg-item"><div class="leg-dot" style="background:#1D9E75"></div>scroll</div>
-              <div class="leg-item"><div class="leg-dot" style="background:#9ca3af"></div>dom</div>
-              @if (session()!.error_count > 0) {
-                <div class="leg-item"><div class="leg-dot" style="background:#E24B4A"></div>error</div>
+        @if (!ins) {
+          <div class="story empty-story">This session has no recorded events yet.</div>
+        } @else {
+          <!-- Plain-English summary -->
+          <div class="story">
+            <div class="story-title"><i class="ti ti-sparkles"></i> Summary</div>
+            <ul>
+              @for (line of ins.story; track $index) {
+                <li [class.warn]="line.startsWith('⚠')">{{ line.replace('⚠ ', '') }}</li>
               }
-            </div>
+            </ul>
           </div>
-          <div class="tl-track">
-            @for (e of events(); track e.id) {
-              <div class="tl-dot"
-                   [style.left]="dotLeft(e.ts) + '%'"
-                   [style.background]="dotColor(e.type)"
-                   [title]="e.type + (e.target ? ': ' + e.target : '')">
-              </div>
-            }
-          </div>
-          <div class="tl-labels">
-            @for (label of timeLabels(); track label) {
-              <span>{{ label }}</span>
-            }
-          </div>
-        </div>
 
-        <!-- Navigation path — improved -->
-        @if (navEvents().length > 0) {
-          <div class="section-card">
-            <div class="card-header">
-              <div class="card-title">Navigation path</div>
-              <div class="card-count">{{ navEvents().length }} navigations</div>
-            </div>
-            <div class="nav-flow">
-              @for (e of navEvents(); track e.id; let last = $last; let i = $index) {
-                <div class="nav-step-wrap">
-                  <div class="nav-step" [class.first]="$first"
-                       [class.nav-portfolio]="e.value?.app === 'Portfolio'"
-                       [class.nav-freeflix]="e.value?.app === 'FreeFlix'"
-                       [class.nav-rag]="e.value?.app === 'RAG'"
-                       [class.nav-monitoring]="e.value?.app === 'Monitoring'">
-                    <div class="nav-step-top">
-                      <i class="ti" [class]="getNavIcon(e.target)" style="font-size:11px"></i>
-                      <span class="nav-path">{{ formatPath(e.target) }}</span>
-                    </div>
-                    <div class="nav-step-meta">
-                      <span class="nav-app-tag">{{ e.value?.app || 'Portfolio' }}</span>
-                      <span class="nav-time">{{ formatTs(e.ts) }}</span>
-                    </div>
-                  </div>
-                  @if (!last) {
-                    <div class="nav-arr">
-                      <i class="ti ti-arrow-right" style="font-size:12px"></i>
-                    </div>
-                  }
-                </div>
-              }
-            </div>
+          <!-- Key numbers -->
+          <div class="kpis">
+            <div class="kpi"><div class="k-l"><i class="ti ti-clock"></i>Duration</div><div class="k-v">{{ formatDuration(ins.durationMs) }}</div></div>
+            <div class="kpi"><div class="k-l"><i class="ti ti-files"></i>Pages</div><div class="k-v">{{ ins.pages.length }}</div></div>
+            <div class="kpi"><div class="k-l"><i class="ti ti-click"></i>Clicks</div><div class="k-v">{{ clicks().length }}</div>
+              <div class="k-s">{{ ins.clicksPerMin }}/min</div></div>
+            <div class="kpi"><div class="k-l"><i class="ti ti-arrows-down"></i>Deepest scroll</div>
+              <div class="k-v">{{ ins.maxScroll === null ? '–' : ins.maxScroll + '%' }}</div>
+              @if (ins.maxScroll !== null) { <div class="k-bar"><i [style.width.%]="ins.maxScroll"></i></div> }</div>
+            <div class="kpi" [class.bad]="s.error_count > 0"><div class="k-l"><i class="ti ti-alert-circle"></i>Errors</div>
+              <div class="k-v">{{ s.error_count }}</div><div class="k-s">{{ s.error_count ? ins.errors.length + ' distinct' : 'all clear' }}</div></div>
+            <div class="kpi" [class.warn]="ins.rageClicks.length > 0"><div class="k-l"><i class="ti ti-mood-angry"></i>Rage clicks</div>
+              <div class="k-v">{{ ins.rageClicks.length }}</div><div class="k-s">rapid repeat bursts</div></div>
+          </div>
+
+          <app-session-journey [pages]="ins.pages" [durationMs]="ins.durationMs" />
+
+          <app-activity-timeline [data]="ins" (range)="onRange($event)" />
+
+          <div class="duo">
+            <app-click-map [clicks]="clicks()" [pages]="ins.pages" [sessionStart]="start()"
+                           [screenW]="s.screen_w" [screenH]="s.screen_h" [rageClicks]="ins.rageClicks" />
+            <app-session-health [vitals]="ins.vitals" [errors]="ins.errors" />
           </div>
         }
-
-        <!-- Click map — improved -->
-        @if (clickEvents().length > 0) {
-          <div class="section-card">
-            <div class="card-header">
-              <div class="card-title">Click map</div>
-              <div class="card-count">{{ clickEvents().length }} clicks · hover for details</div>
-            </div>
-            <div class="click-map">
-              <div class="screen-frame">
-                <div class="screen-label mono">{{ session()!.screen_w }}×{{ session()!.screen_h }}</div>
-              </div>
-              @for (e of clickEvents(); track e.id; let i = $index) {
-                <div class="click-dot"
-                     [style.left]="clickX(e) + '%'"
-                     [style.top]="clickY(e) + '%'"
-                     [class.has-target]="!!e.target">
-                  <div class="click-tooltip">
-                    <div class="ct-num">#{{ i + 1 }}</div>
-                    <div class="ct-target">{{ e.target || 'unknown element' }}</div>
-                    <div class="ct-coords mono">{{ e.x }}, {{ e.y }}px</div>
-                    <div class="ct-time mono">{{ formatTs(e.ts) }}</div>
-                  </div>
-                </div>
-              }
-            </div>
-
-            <!-- Click list below map -->
-            <div class="click-list">
-              @for (e of clickEvents(); track e.id; let i = $index) {
-                <div class="click-list-item">
-                  <span class="cl-num mono">#{{ i + 1 }}</span>
-                  <span class="cl-target">{{ e.target || 'unknown' }}</span>
-                  <span class="cl-coords mono">{{ e.x }}, {{ e.y }}</span>
-                  <span class="cl-time mono">{{ formatTs(e.ts) }}</span>
-                </div>
-              }
-            </div>
-          </div>
-        }
-
       </div>
 
-      <!-- Right column: Event list -->
+      <!-- Right: readable event log -->
       <div class="right-col">
         <div class="ev-header">
           <div class="ev-title">
-            Events
-            <span class="ev-count">{{ filteredEvents().length }}</span>
+            Event log
+            <span class="ev-count">{{ filteredEvents().length }} / {{ events().length }}</span>
+          </div>
+          <div class="ev-search">
+            <i class="ti ti-search"></i>
+            <input type="search" placeholder="Search events…" [value]="search()" (input)="search.set($any($event.target).value)" />
           </div>
           <div class="ev-filters">
-            <button class="evf" [class.on]="activeFilter() === 'all'"
-                    (click)="setFilter('all')">All</button>
-            <button class="evf" [class.on]="activeFilter() === 'click'"
-                    (click)="setFilter('click')">Clicks</button>
-            <button class="evf" [class.on]="activeFilter() === 'nav'"
-                    (click)="setFilter('nav')">Nav</button>
-            <button class="evf" [class.on]="activeFilter() === 'scroll'"
-                    (click)="setFilter('scroll')">Scroll</button>
-            <button class="evf evf-err" [class.on]="activeFilter() === 'error'"
-                    (click)="setFilter('error')">Errors</button>
+            @for (f of filters(); track f.key) {
+              <button class="evf" [class.evf-err]="f.key === 'error'" [class.on]="activeFilter() === f.key" (click)="setFilter(f.key)">
+                {{ f.label }} <span class="evf-n">{{ f.n }}</span>
+              </button>
+            }
           </div>
+          @if (range(); as r) {
+            <div class="range-pill">
+              Showing {{ clockMs(r.from) }}–{{ clockMs(r.to) }}
+              <button (click)="clearRange()" title="Show all times"><i class="ti ti-x"></i></button>
+            </div>
+          }
         </div>
 
-        <div class="ev-list">
+        <div class="ev-list" #evList>
           @for (e of filteredEvents(); track e.id; let i = $index) {
-            <div class="ev-item" [class.ev-err]="e.type === 'error'"
-                 [style.animation-delay]="(i * 0.03) + 's'">
-              <div class="ev-icon" [class]="iconClass(e.type)">
-                <i class="ti" [class]="dotIcon(e.type)"></i>
+            @if (isNewPage(i)) { <div class="ev-sep"></div> }
+            <div class="ev-item" [class.ev-err]="e.type === 'error'" [class.ev-nav]="e.type === 'nav'">
+              <div class="ev-icon" [style.color]="meta(e.type).color" [style.background]="meta(e.type).color + '1a'">
+                <i class="ti" [class]="meta(e.type).icon"></i>
               </div>
               <div class="ev-info">
-                <div class="ev-type-row">
-                  <span class="ev-type">{{ e.type }}</span>
-                  @if (e.type === 'nav') {
-                    <span class="ev-app-badge"
-                          [class]="'eba-' + (e.value?.app || 'portfolio').toLowerCase()">
-                      {{ e.value?.app || 'Portfolio' }}
-                    </span>
-                  }
-                </div>
-                @if (e.type === 'nav') {
-                  <div class="ev-target nav-target">{{ e.target || '/' }}</div>
-                } @else if (e.target) {
-                  <div class="ev-target">{{ e.target }}</div>
-                }
-                @if (e.type === 'scroll' && e.value?.depth !== undefined) {
-                  <div class="ev-target">{{ e.value.depth }}% scroll depth</div>
-                }
+                <div class="ev-line" [title]="describe(e)">{{ describe(e) }}</div>
                 @if (e.type === 'click' && e.x !== null) {
-                  <div class="ev-coords mono">{{ e.x }}, {{ e.y }}px</div>
-                }
-                @if (e.type === 'error' && e.value?.message) {
-                  <div class="ev-error-msg">{{ e.value.message }}</div>
-                }
-                @if (e.type === 'vitals') {
-                  <div class="ev-target mono">{{ vitalsLine(e.value) }}</div>
+                  <div class="ev-sub mono">at {{ e.x }}, {{ e.y }}px</div>
+                } @else if (e.type === 'error' && e.target) {
+                  <div class="ev-sub mono">{{ e.target }}{{ e.value?.line ? ':' + e.value.line : '' }}</div>
+                } @else if (e.type === 'nav' && e.value?.app) {
+                  <div class="ev-sub">{{ e.value.app }}</div>
                 }
               </div>
               <div class="ev-ts mono">{{ formatTs(e.ts) }}</div>
@@ -229,11 +143,10 @@
             <div class="ev-empty">Showing the first 5,000 events of this session.</div>
           }
           @if (filteredEvents().length === 0) {
-            <div class="ev-empty">No {{ activeFilter() }} events</div>
+            <div class="ev-empty">No matching events{{ range() ? ' in this time range' : '' }}.</div>
           }
         </div>
       </div>
-
     </div>
   }
 </div>

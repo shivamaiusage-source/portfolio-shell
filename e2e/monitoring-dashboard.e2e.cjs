@@ -99,17 +99,79 @@ module.exports = async function dashboardTests(browser, { ok, sleep, SHOTS, ORIG
   await clickText('.api-banner button', 'Retry');
   ok(await until(async () => !/Couldn't reach/.test(await text()) && await page.$('.srow'), 8000), 'dashboard: Retry recovers');
 
-  // 6. Session detail: timeline dots are spread over time, vitals are shown.
-  const sid = await page.evaluate(async () => {
-    const r = await fetch('http://localhost:3000/api/monitoring/sessions?limit=100&app=Toolkit');
-    const d = await r.json();
-    return d.sessions.find(s => s.id.startsWith('e2e-dash-') && s.id.endsWith('-0'))?.id;
-  });
-  await page.goto(ORIGIN + '/monitoring/session/' + sid, { waitUntil: 'networkidle2' });
-  ok(await until(async () => /LCP 1\.80s/.test(await text()), 8000), 'session detail: vitals event shows LCP');
-  const lefts = await page.$$eval('.tl-dot', ds => ds.map(d => d.style.left));
-  ok(new Set(lefts).size > 1, 'session detail: timeline dots are spread out: ' + lefts.join(','));
+  // 6. Session detail: a realistic session turned into a summary, journey, timeline, click map and health panel.
+  const rich = 'e2e-rich-' + Date.now();
+  const t0 = Date.now() - 200000;
+  const at = (s, e) => ({ ts: t0 + s * 1000, ...e });
+  const richEvents = [
+    at(0,   { type: 'nav', target: '/tools', value: { app: 'Toolkit' } }),
+    at(5,   { type: 'scroll', value: { depth: 20 } }), at(12, { type: 'scroll', value: { depth: 45 } }), at(20, { type: 'scroll', value: { depth: 80 } }),
+    at(25,  { type: 'click', x: 300, y: 200, target: 'a.tk-card[Merge PDF]' }),
+    at(30,  { type: 'dom', value: { mutations: 12 } }),
+    at(60,  { type: 'nav', target: '/tools/pdf-merge', value: { app: 'Toolkit' } }),
+    at(70,  { type: 'click', x: 600, y: 400, target: 'button.tk-btn[Merge]' }),
+    at(70.2, { type: 'click', x: 602, y: 401, target: 'button.tk-btn[Merge]' }),
+    at(70.4, { type: 'click', x: 605, y: 398, target: 'button.tk-btn[Merge]' }),
+    at(70.6, { type: 'click', x: 601, y: 402, target: 'button.tk-btn[Merge]' }),
+    at(90,  { type: 'error', target: 'main.js', value: { message: "Cannot read properties of null (reading 'pages')", line: 10, stack: 'TypeError: Cannot read properties of null\n    at merge (main.js:10:5)' } }),
+    at(92,  { type: 'error', target: 'main.js', value: { message: "Cannot read properties of null (reading 'pages')", line: 10 } }),
+    at(100, { type: 'vitals', value: { lcp: 3200, cls: 0.02, inp: 620, fcp: 1200, ttfb: 300, load: 1500, path: '/tools' } }),
+    at(130, { type: 'nav', target: '/rag', value: { app: 'RAG' } }),
+    at(150, { type: 'click', x: 100, y: 500, target: 'button.suggestion-btn[Tell me about FreeFlix]' }),
+    at(190, { type: 'scroll', value: { depth: 35 } }),
+  ];
+  await fetch(LOCAL + '/api/monitoring/session', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+    body: JSON.stringify({ id: rich, app: 'Toolkit', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', screenW: 1440, screenH: 900 }) });
+  await fetch(LOCAL + '/api/monitoring/events', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+    body: JSON.stringify({ sessionId: rich, batchId: 'rich-1', app: 'Toolkit', events: richEvents }) });
+
+  await page.setViewport({ width: 1440, height: 1000 });
+  await page.goto(ORIGIN + '/monitoring/session/' + rich, { waitUntil: 'networkidle2' });
+  ok(await until(async () => /summary/i.test(await text()), 10000), 'session detail: loads with a summary');
+  const t6 = await text();
+  ok(/Desktop visitor on Chrome 131 \(Windows\) stayed 3m 10s and viewed 3 pages/.test(t6), 'session detail: plain-English summary of device, duration and pages');
+  ok(/Most time was spent on \/tools\/pdf-merge \(1m 10s\)/.test(t6), 'session detail: summary names the page with the most time');
+  ok(/1 burst of rapid repeated clicks/.test(t6) && /2 JavaScript errors \(1 distinct\), first on \/tools\/pdf-merge/.test(t6), 'session detail: summary flags rage clicks and errors on the right page');
+  ok(/Slow experience: INP 620ms/.test(t6), 'session detail: summary flags poor Web Vitals');
+  ok((await page.$$('app-session-journey .step')).length === 3, 'session detail: journey lists 3 pages');
+  ok(/80% scrolled/.test(t6) && /1m 0s on page/.test(t6), 'session detail: journey shows time on page and scroll depth');
+  ok((await page.$$('app-click-map .rage')).length === 1, 'session detail: rage click marked on the click map');
+  ok(/button\.tk-btn\[Merge\]\s*4/.test(await page.$eval('app-click-map .top', e => e.innerText)), 'session detail: most-clicked element listed with its count');
+  await page.evaluate(() => [...document.querySelectorAll('app-click-map .tabs button')].find(b => b.textContent.trim() === '/rag').click());
+  await sleep(300);
+  ok((await page.$$('app-click-map .dot')).length === 1, 'session detail: click map filters by page');
+  ok(/INP[\s\S]*620ms[\s\S]*Poor/.test(await page.$eval('app-session-health', e => e.innerText)), 'session detail: vitals rated (INP poor)');
+  await page.$eval('app-session-health .err-head', b => { b.scrollIntoView(); b.click(); });
+  await sleep(200);
+  ok(/at merge \(main\.js:10:5\)/.test(await page.$eval('app-session-health', e => e.innerText)), 'session detail: error expands to its stack trace');
   await page.screenshot({ path: path.join(SHOTS, 'session-detail.png'), fullPage: true });
+
+  // Event log: readable lines, search, and jumping from the timeline.
+  ok(/Clicked button\.tk-btn\[Merge\]/.test(await page.$eval('.ev-list', e => e.innerText)), 'event log: events read as sentences');
+  const total = await page.$$eval('.ev-item', r => r.length);
+  await page.type('.ev-search input', 'merge');
+  await sleep(300);
+  const searched = await page.$$eval('.ev-item', r => r.length);
+  ok(searched > 0 && searched < total, `event log: search narrows the list (${total} → ${searched})`);
+  await page.$eval('.ev-search input', i => { i.value = ''; i.dispatchEvent(new Event('input')); });
+  await sleep(200);
+  // the busiest clicks column: the rage-click burst around 1:10
+  await page.$$eval('app-activity-timeline .col', cs => {
+    const c = cs.filter(x => / clicks around /.test(x.title)).sort((a, b) => parseInt(b.title) - parseInt(a.title))[0];
+    c.scrollIntoView({ block: 'center' }); c.click();
+  });
+  await sleep(300);
+  const inRange = await page.$$eval('.ev-item', r => r.length);
+  ok(!!(await page.$('.range-pill')) && inRange > 0 && inRange < total, `event log: clicking the timeline shows that moment (${inRange} of ${total})`);
+  await page.$eval('.range-pill button', b => b.click());
+  await sleep(200);
+  ok((await page.$$eval('.ev-item', r => r.length)) === total, 'event log: clearing the range shows everything again');
+
+  // A small screen stacks everything into one readable column.
+  await page.setViewport({ width: 390, height: 844, isMobile: true });
+  await sleep(400);
+  await page.screenshot({ path: path.join(SHOTS, 'session-detail-mobile.png'), fullPage: true });
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'session detail: no sideways scrolling on a phone');
 
   ok(statsCalls > 0, 'dashboard: test proxy saw the API traffic');
   await page.close();

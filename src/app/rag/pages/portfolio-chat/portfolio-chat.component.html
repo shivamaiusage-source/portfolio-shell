@@ -7,7 +7,9 @@
       <div class="chat-info">
         <div class="chat-name">Shivam's AI Assistant</div>
         <div class="chat-status">
-          @if (isTyping()) {
+          @if (chat.waking()) {
+            <span class="status-typing">waking up the server…</span>
+          } @else if (chat.isTyping()) {
             <span class="status-typing">typing...</span>
           } @else {
             <span class="status-online">● online</span>
@@ -17,44 +19,51 @@
     </div>
 
     <app-model-status
-      [currentModel]="currentModel()"
-      [switched]="modelSwitched()"
+      [currentModel]="chat.currentModel()"
+      [switched]="chat.modelSwitched()"
       [exhausted]="false">
     </app-model-status>
-    <div class="model-badge" [class.switched]="modelSwitched()">
+    <div class="model-badge" [class.switched]="chat.modelSwitched()">
       <span class="model-dot"></span>
-      <span class="model-name mono">{{ currentModel() }}</span>
-      @if (modelSwitched()) {
+      <span class="model-name mono">{{ chat.currentModel() }}</span>
+      @if (chat.modelSwitched()) {
         <span class="model-switched-label mono">switched!</span>
       }
     </div>
   </div>
 
-  <div class="messages-wrap">
+  <div class="messages-wrap" #scroller>
+    @if (chat.waking()) {
+      <div class="waking-note mono">⏳ Waking up the server — it sleeps when idle on free hosting. First answer can take 30–50 s.</div>
+    }
     <div class="messages">
-      @for (msg of rag.portfolioMessages(); track msg.timestamp) {
+      @for (msg of rag.portfolioMessages(); track msg.id) {
         <div class="msg-row" [class.user]="msg.role === 'user'">
           @if (msg.role === 'assistant') {
             <div class="msg-avatar">🤖</div>
           }
-          <div class="msg-bubble" [class.user]="msg.role === 'user'">
-            <div class="msg-content" [innerHTML]="msg.content | markdown"></div>
-            <div class="msg-time mono">{{ msg.timestamp | date:'HH:mm' }}</div>
-          </div>
+          @if (msg.streaming && !msg.content) {
+            <div class="msg-bubble typing">
+              <span class="dot"></span>
+              <span class="dot"></span>
+              <span class="dot"></span>
+            </div>
+          } @else {
+            <div class="msg-bubble" [class.user]="msg.role === 'user'" [class.err]="msg.error">
+              <div class="msg-content" [class.streaming]="msg.streaming" [innerHTML]="msg.content | markdown"></div>
+              <div class="msg-foot">
+                <span class="msg-time mono">{{ msg.timestamp | date:'HH:mm' }}</span>
+                @if (msg.role === 'assistant' && !msg.info && !msg.streaming) {
+                  <button class="msg-action mono" (click)="copy(msg)" title="Copy answer">{{ copiedId() === msg.id ? '✓ copied' : '⧉ copy' }}</button>
+                  @if (isLastAnswer(msg)) {
+                    <button class="msg-action mono" (click)="chat.regenerate()" title="Ask again">↻ regenerate</button>
+                  }
+                }
+              </div>
+            </div>
+          }
         </div>
       }
-
-      @if (isTyping()) {
-        <div class="msg-row">
-          <div class="msg-avatar">🤖</div>
-          <div class="msg-bubble typing">
-            <span class="dot"></span>
-            <span class="dot"></span>
-            <span class="dot"></span>
-          </div>
-        </div>
-      }
-      <div #messagesEnd></div>
     </div>
 
     @if (rag.portfolioMessages().length === 1) {
@@ -72,16 +81,19 @@
   <div class="input-wrap">
     <div class="input-box">
       <textarea
-        class="chat-input"
+        #input
+              class="chat-input"
         placeholder="Ask anything about Shivam..."
         [(ngModel)]="question"
         (keydown)="onKeydown($event)"
         rows="1"
-        [disabled]="isTyping()">
+        maxlength="1000">
       </textarea>
-      <button class="send-btn" (click)="send()" [disabled]="!question.trim() || isTyping()">
-        @if (isTyping()) { ⏳ } @else { ↑ }
-      </button>
+      @if (chat.isTyping()) {
+        <button class="send-btn stop" (click)="chat.stop()" title="Stop answering">■</button>
+      } @else {
+        <button class="send-btn" (click)="send()" [disabled]="!question.trim()">↑</button>
+      }
     </div>
     <div class="input-hint mono">Enter to send · Shift+Enter for new line</div>
   </div>

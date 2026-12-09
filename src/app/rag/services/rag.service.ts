@@ -4,23 +4,28 @@ import { environment } from '../../../environments/environment.prod';
 import { v4 as uuidv4 } from 'uuid';
 
 export interface ChatMessage {
+  id: number;
   role: 'user' | 'assistant';
   content: string;
   sources?: Source[];
   timestamp: Date;
+  info?: boolean;       // greeting / status note: not sent as conversation history
+  streaming?: boolean;  // answer still arriving
+  stopped?: boolean;    // visitor pressed Stop
+  error?: boolean;
 }
 
 export interface Source {
   excerpt: number;
   content: string;
   similarity: number;
-  page: number;
+  page: number | null;  // null for documents uploaded before page tracking
 }
 
 @Injectable({ providedIn: 'root' })
 export class RagService {
 
-  private apiUrl = environment.apiUrl + '/rag';
+  readonly apiUrl = environment.apiUrl + '/rag';
 
   // Session ID — generated once per browser session
   private sessionId: string;

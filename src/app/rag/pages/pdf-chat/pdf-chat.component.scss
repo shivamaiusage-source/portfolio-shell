@@ -355,3 +355,24 @@
 
   .new-btn { margin-left: auto; }
 }
+
+
+/* ── Streaming, actions, cold start ── */
+.msg-foot { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.msg-foot .msg-time { margin-top: 0; }
+.msg-action {
+  font-size: 10px; background: none; border: none; padding: 2px 4px; cursor: pointer;
+  color: var(--muted, #6c7086); opacity: .8;
+  &:hover { opacity: 1; color: var(--accent, #89b4fa); }
+}
+.msg-bubble.err { border-color: rgba(243,139,168,.45); }
+.msg-content.streaming > :last-child::after {
+  content: '▍'; margin-left: 2px; animation: caret-blink 1s steps(2) infinite; color: var(--accent, #89b4fa);
+}
+@keyframes caret-blink { 50% { opacity: 0; } }
+.send-btn.stop { background: #f38ba8; }
+.waking-note {
+  margin: 0 auto 12px; max-width: 720px; padding: 10px 14px; border-radius: 10px; font-size: 12px;
+  background: rgba(249,226,175,.1); border: 1px solid rgba(249,226,175,.35); color: #f9e2af;
+}
+.upload-error { margin-top: 14px; color: #f38ba8; border-color: rgba(243,139,168,.4); background: rgba(243,139,168,.08); }
